@@ -169,6 +169,8 @@ const MONTHS=[
 // Annotations au stylo sur les listes de février
 const FLAGS={"2027-02_8_2":"surligné rose, « Héloï ? »","2027-02_26_1":"surligné rose, « Héloï ? »",
  "2027-02_11_1":"surligné bleu","2027-02_16_1":"surligné bleu","2027-02_23_1":"surligné bleu"};
+// Fin du stage le 21 février 2027 : rien après
+MONTHS[2].rows=MONTHS[2].rows.filter(r=>r[0]<=21); MONTHS[2].days=21;
 const DOW=["dim","lun","mar","mer","jeu","ven","sam"], MON=["","janvier","février","","","","","","","","","","décembre"];
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -301,7 +303,7 @@ function mineRows(n){
 }
 const remark=x=>x.other.length?"Conflit avec "+x.other.join(" et "):"";
 function secText(){
-  const lines=["Gardes SMUR - externes (décembre 2026 à février 2027)","Règle appliquée : une garde bloque la veille, le lendemain et l'autre camion du même jour (repos de garde). Source : listes de garde du 26/11/2026, sous réserve de modifications.",""];
+  const lines=["Gardes SMUR - externes (décembre 2026 à février 2027)","Le stage s'arrête le 21 février : aucun créneau après. Règle appliquée : une garde bloque la veille, le lendemain et l'autre camion du même jour (repos de garde). Source : listes de garde du 26/11/2026, sous réserve de modifications.",""];
   NAMES.forEach(n=>{const rs=mineRows(n); lines.push(n+" ("+rs.length+" rotation"+(rs.length>1?"s":"")+" souhaitée"+(rs.length>1?"s":"")+")"); rs.forEach(x=>lines.push("  - "+frDate(x.M,x.d)+" : SMUR "+x.t+", Dr "+x.doc+(x.other.length?" ("+remark(x)+")":""))); lines.push("")});
   return lines.join("\n");
 }
