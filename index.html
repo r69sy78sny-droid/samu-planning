@@ -7,19 +7,19 @@
   --bg:#f4f6f8; --surface:#ffffff; --fg:#14202b; --muted:#5d6b78; --line:#dde3e9;
   --accent:#0b6b8a; --accent-ink:#ffffff; --free:#e3f4ea; --free-ink:#14663a; --free-line:#9fd3b3;
   --taken:#eef0f3; --taken-ink:#6a7682; --mine:#fff1d6; --mine-ink:#7a4a00; --mine-line:#f0c46b;
-  --we:#eaf0f6; --warn:#a2340f;
+  --we:#eaf0f6; --p0:#1d6fd1; --p1:#7a3fc4; --p2:#b85a00; --warn:#a2340f;
   --display:"Space Grotesk",system-ui,sans-serif; --body:"Inter",system-ui,sans-serif;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#0f161c; --surface:#17212a; --fg:#e8eef3; --muted:#93a1ad; --line:#26333e;
   --accent:#4cb8d8; --accent-ink:#06222c; --free:#12301f; --free-ink:#7fd9a3; --free-line:#245c3a;
   --taken:#1c262f; --taken-ink:#7f8d99; --mine:#3a2c0d; --mine-ink:#f3c872; --mine-line:#7a5a1a;
-  --we:#1a2631; --warn:#ff9b7a; color-scheme:dark}}
+  --we:#1a2631; --p0:#6fb0ff; --p1:#b995f0; --p2:#f0a35c; --warn:#ff9b7a; color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#0f161c; --surface:#17212a; --fg:#e8eef3; --muted:#93a1ad; --line:#26333e;
   --accent:#4cb8d8; --accent-ink:#06222c; --free:#12301f; --free-ink:#7fd9a3; --free-line:#245c3a;
   --taken:#1c262f; --taken-ink:#7f8d99; --mine:#3a2c0d; --mine-ink:#f3c872; --mine-line:#7a5a1a;
-  --we:#1a2631; --warn:#ff9b7a; color-scheme:dark}
+  --we:#1a2631; --p0:#6fb0ff; --p1:#b995f0; --p2:#f0a35c; --warn:#ff9b7a; color-scheme:dark}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--fg);font:14px/1.45 var(--body);
   padding-inline:max(16px,env(safe-area-inset-left,0px)) max(16px,env(safe-area-inset-right,0px));padding-block:20px 48px}
@@ -66,6 +66,19 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 #conf{display:flex;flex-direction:column;gap:4px}
 #conf .ctitle{font-weight:600;color:var(--warn)}
 #conf .okmsg{color:var(--free-ink)}
+.cell.pc0{background:color-mix(in srgb,var(--p0) 20%,var(--surface));border-color:var(--p0);color:var(--fg)}
+.cell.pc1{background:color-mix(in srgb,var(--p1) 20%,var(--surface));border-color:var(--p1);color:var(--fg)}
+.cell.pc2{background:color-mix(in srgb,var(--p2) 20%,var(--surface));border-color:var(--p2);color:var(--fg)}
+.cell.me{box-shadow:0 0 0 2px var(--fg) inset}
+.cell .note{color:inherit;opacity:.75}
+.chip{display:inline-block;background:var(--c);color:var(--accent-ink);border-radius:999px;padding:1px 9px;font:600 12px var(--body)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-right:6px}
+.count .bar i{background:var(--c)}
+.legend{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px;font-size:12px;color:var(--muted)}
+.lg{border-radius:999px;padding:1px 9px;border:1px solid var(--line);font-weight:600}
+.lg.free{background:var(--free);border-color:var(--free-line);color:var(--free-ink)}
+.lg.taken{background:var(--taken);color:var(--taken-ink)}
+.lg.conf{background:color-mix(in srgb,var(--warn) 14%,var(--surface));border-color:var(--warn);color:var(--fg)}
 .cell.gone{border-style:dashed;background:transparent;justify-content:center}
 #sec{background:#fff;color:#111;border:1px solid var(--line);border-radius:10px;padding:20px;font:15px/1.5 Georgia,"Times New Roman",serif}
 #sec[hidden]{display:none}
@@ -119,6 +132,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
   </div>
 
   <div>
+    <div class="legend"><span class="lg free">Libre</span><span class="lg taken">Pris (stagiaire)</span><span class="chip" style="--c:var(--p0)">Aurélien</span><span class="chip" style="--c:var(--p1)">Lucas</span><span class="chip" style="--c:var(--p2)">Salomé</span><span>= voulu par</span><span class="lg conf">Conflit</span></div>
     <div class="cols"><span>Date</span><span>SMUR 1</span><span>SMUR 2</span></div>
     <div id="list" style="display:flex;flex-direction:column;gap:6px;margin-top:6px"></div>
   </div>
@@ -213,6 +227,7 @@ function id(M,day,t){return M.key+"_"+day+"_"+t}
 const EXCLUS=["Dinguidar"]; // médecins retirés du planning
 const isEx=doc=>EXCLUS.includes(doc.split(" (")[0]);
 const wants=k=>claims[k]||[];
+const chip=n=>`<span class="chip" style="--c:var(--p${NAMES.indexOf(n)})">${esc(n)}</span>`;
 // Repos de garde : une garde bloque la veille, le lendemain et l'autre camion du même jour
 const dnum=(M,d)=>Math.floor(Date.UTC(M.y,M.m-1,d)/864e5);
 function myDayMap(n){const m={}; MONTHS.forEach(M=>M.rows.forEach(r=>[1,2].forEach(t=>{ if(wants(id(M,r[0],t)).includes(n)){const k=dnum(M,r[0]); (m[k]=m[k]||[]).push({M,d:r[0],t})} }))); return m}
@@ -241,7 +256,7 @@ function render(){
   document.querySelectorAll("#tabs .tab").forEach(b=>b.onclick=()=>{cur=+b.dataset.i;try{localStorage.setItem("samu_tab",cur)}catch(e){};render()});
 
   const per={}; NAMES.forEach(n=>per[n]=0); Object.values(claims).forEach(ns=>ns.forEach(n=>{if(n in per)per[n]++}));
-  $("#counts").innerHTML=NAMES.map(n=>`<div class="count"><b>${n}</b><span class="n">${per[n]} souhait${per[n]>1?"s":""}</span><div class="bar"><i style="width:${Math.min(100,per[n]/8*100)}%"></i></div></div>`).join("");
+  $("#counts").innerHTML=NAMES.map(n=>`<div class="count" style="--c:var(--p${NAMES.indexOf(n)})"><b><span class="dot"></span>${n}</b><span class="n">${per[n]} souhait${per[n]>1?"s":""}</span><div class="bar"><i style="width:${Math.min(100,per[n]/8*100)}%"></i></div></div>`).join("");
   const cf=conflicts();
   const rv=restViolations();
   $("#conf").innerHTML=(cf.length?`<div class="ctitle">${cf.length} conflit${cf.length>1?"s":""} à régler</div>`+cf.map(c=>`<div>${esc(shortDate(c.M,c.d))}, SMUR ${c.t} (Dr ${esc(c.doc)}) : ${c.w.map(esc).join(" et ")}</div>`).join(""):"")
@@ -259,11 +274,11 @@ function render(){
       let cls="cell ", body="";
       if(c.st){cls+="taken"; body=`<div class="st">${esc(c.st)}</div>`}
       else{
-        cls+=c.w.length>1?"conflict":c.w.length===1?(has?"mine":"claimed"):"free";
+        cls+=c.w.length>1?"conflict"+(has?" me":""):c.w.length===1?"pc"+NAMES.indexOf(c.w[0])+(has?" me":""):"free";
         const btn=has?`<button class="btn" data-act="drop" data-id="${key}">Retirer</button>`
           :bl?`<span class="note">Repos de garde (garde du ${esc(shortDate(bl.M,bl.d))})</span>`
           :`<button class="btn ${c.w.length?"":"primary"}" data-act="take" data-id="${key}" ${me?"":"disabled title='Choisissez votre prénom en haut'"}>${c.w.length?"Je veux aussi":"Je veux"}</button>`;
-        body=`<div class="st">${c.w.length>1?`<span class="badge">Conflit</span>`:""}<span>${c.w.length?esc(c.w.join(" et ")):"Libre"}</span>${btn}</div>`;
+        body=`<div class="st">${c.w.length>1?`<span class="badge">Conflit</span>`:""}${c.w.length?c.w.map(chip).join(""):"<span>Libre</span>"}${btn}</div>`;
       }
       return `<div class="${cls}" data-truck="SMUR ${c.t}" style="${c.match?"":"opacity:.45"}"><div class="doc">Dr ${esc(c.doc)}</div>${c.fl?`<div class="flag">${esc(c.fl)}</div>`:""}${body}</div>`;
     }).join("");
