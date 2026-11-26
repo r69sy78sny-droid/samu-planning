@@ -66,6 +66,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 #conf{display:flex;flex-direction:column;gap:4px}
 #conf .ctitle{font-weight:600;color:var(--warn)}
 #conf .okmsg{color:var(--free-ink)}
+.cell.gone{border-style:dashed;background:transparent;justify-content:center}
 #sec{background:#fff;color:#111;border:1px solid var(--line);border-radius:10px;padding:20px;font:15px/1.5 Georgia,"Times New Roman",serif}
 #sec[hidden]{display:none}
 .secbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px;font-family:var(--body)}
@@ -207,6 +208,8 @@ function hashFor(c){
 function setMe(n){me=n;try{localStorage.setItem("samu_me",n)}catch(e){};render()}
 
 function id(M,day,t){return M.key+"_"+day+"_"+t}
+const EXCLUS=["Dinguidar"]; // médecins retirés du planning
+const isEx=doc=>EXCLUS.includes(doc.split(" (")[0]);
 const wants=k=>claims[k]||[];
 // Repos de garde : une garde bloque la veille, le lendemain et l'autre camion du même jour
 const dnum=(M,d)=>Math.floor(Date.UTC(M.y,M.m-1,d)/864e5);
@@ -217,13 +220,13 @@ const frDate=(M,d)=>{const s=new Date(M.y,M.m-1,d).toLocaleDateString("fr-FR",{w
 const shortDate=(M,d)=>new Date(M.y,M.m-1,d).toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"});
 
 const docs=new Set();
-MONTHS.forEach(M=>M.rows.forEach(r=>{[r[1],r[3]].forEach(d=>docs.add(d.split(" (")[0]))}));
+MONTHS.forEach(M=>M.rows.forEach(r=>{[r[1],r[3]].forEach(d=>{if(!isEx(d))docs.add(d.split(" (")[0])})}));
 [...docs].sort((a,b)=>a.localeCompare(b,"fr")).forEach(d=>{const o=document.createElement("option");o.value=d;o.textContent=d;$("#docsel").appendChild(o)});
 $("#docsel").addEventListener("change",render); $("#onlyfree").addEventListener("change",render);
 
 function conflicts(){
   const out=[];
-  MONTHS.forEach(M=>M.rows.forEach(r=>[1,2].forEach(t=>{const w=wants(id(M,r[0],t)); if(w.length>1&&!r[t*2]) out.push({M,d:r[0],t,doc:r[t*2-1],w})})));
+  MONTHS.forEach(M=>M.rows.forEach(r=>[1,2].forEach(t=>{const w=wants(id(M,r[0],t)); if(w.length>1&&!r[t*2]&&!isEx(r[t*2-1])) out.push({M,d:r[0],t,doc:r[t*2-1],w})})));
   return out;
 }
 
@@ -231,7 +234,7 @@ function render(){
   $("#whoBtns").innerHTML=NAMES.map(n=>`<button class="tab" data-n="${n}" aria-pressed="${n===me}">${n}</button>`).join("");
   document.querySelectorAll("#whoBtns .tab").forEach(b=>b.onclick=()=>setMe(b.dataset.n));
   $("#tabs").innerHTML=MONTHS.map((M,i)=>{
-    let free=0; M.rows.forEach(r=>{[2,4].forEach((s,ti)=>{ if(!r[s]&&!wants(id(M,r[0],ti+1)).length)free++})});
+    let free=0; M.rows.forEach(r=>{[2,4].forEach((s,ti)=>{ if(!isEx(r[s-1])&&!r[s]&&!wants(id(M,r[0],ti+1)).length)free++})});
     return `<button class="tab" data-i="${i}" aria-pressed="${i===cur}">${M.label} · ${free} sans demande</button>`}).join("");
   document.querySelectorAll("#tabs .tab").forEach(b=>b.onclick=()=>{cur=+b.dataset.i;try{localStorage.setItem("samu_tab",cur)}catch(e){};render()});
 
@@ -247,8 +250,9 @@ function render(){
   M.rows.forEach(r=>{
     const day=r[0], dw=new Date(M.y,M.m-1,day).getDay(), we=dw===0||dw===6;
     const cells=[1,2].map(t=>{const doc=r[t*2-1], st=r[t*2]; return {t,doc,st,w:wants(id(M,day,t)),fl:FLAGS[id(M,day,t)],match:!f||doc.split(" (")[0]===f}});
-    if(!cells.some(c=>c.match&&(!only||!c.st)))return;
+    if(!cells.some(c=>!isEx(c.doc)&&c.match&&(!only||!c.st)))return;
     const html=cells.map(c=>{
+      if(isEx(c.doc)) return `<div class="cell gone" data-truck="SMUR ${c.t}"><span class="note">Retiré</span></div>`;
       const key=id(M,day,c.t), has=c.w.includes(me), bl=(!c.st&&!has)?blocker(me,M,day,c.t):null;
       let cls="cell ", body="";
       if(c.st){cls+="taken"; body=`<div class="st">${esc(c.st)}</div>`}
@@ -292,7 +296,7 @@ $("#sharebtn").onclick=async()=>{
 // Version secrétaire : un tableau par personne, trié par date, conflits signalés
 function mineRows(n){
   const rows=[];
-  MONTHS.forEach(M=>M.rows.forEach(r=>[1,2].forEach(t=>{const w=wants(id(M,r[0],t)); if(w.includes(n)) rows.push({M,d:r[0],t,doc:r[t*2-1],other:w.filter(x=>x!==n)})})));
+  MONTHS.forEach(M=>M.rows.forEach(r=>[1,2].forEach(t=>{const w=wants(id(M,r[0],t)); if(w.includes(n)&&!isEx(r[t*2-1])) rows.push({M,d:r[0],t,doc:r[t*2-1],other:w.filter(x=>x!==n)})})));
   return rows;
 }
 const remark=x=>x.other.length?"Conflit avec "+x.other.join(" et "):"";
