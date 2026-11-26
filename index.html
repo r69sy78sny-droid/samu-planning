@@ -79,6 +79,12 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .lg.free{background:var(--free);border-color:var(--free-line);color:var(--free-ink)}
 .lg.taken{background:var(--taken);color:var(--taken-ink)}
 .lg.conf{background:color-mix(in srgb,var(--warn) 14%,var(--surface));border-color:var(--warn);color:var(--fg)}
+#sugg{display:flex;flex-direction:column;gap:10px}
+.sg{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;background:var(--bg)}
+.sg h4{margin:0;font:600 14px var(--body)}
+.sg .why{color:var(--muted);font-size:13px}
+.sg ul{margin:2px 0 0;padding-left:18px}
+.sgtot{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .cell.gone{border-style:dashed;background:transparent;justify-content:center}
 #sec{background:#fff;color:#111;border:1px solid var(--line);border-radius:10px;padding:20px;font:15px/1.5 Georgia,"Times New Roman",serif}
 #sec[hidden]{display:none}
@@ -123,6 +129,8 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
     <span class="note" id="dbstate">Connexion aux choix partagés…</span>
     <div class="counts" id="counts"></div>
     <div id="conf"></div>
+    <div class="who"><button class="btn" id="suggbtn">Proposer une solution aux conflits</button><span class="note">Une proposition seulement : rien n'est modifié automatiquement.</span></div>
+    <div id="sugg" hidden></div>
   </section>
 
   <div class="tabs" id="tabs"></div>
@@ -286,6 +294,7 @@ function render(){
     out.push(`<div class="day${we?" we":""}"><div class="date"><b>${day}</b><span>${DOW[dw]} ${MON[M.m]}</span></div>${html}</div>`);
   });
   $("#list").innerHTML=out.length?out.join(""):`<p class="note">Aucun créneau pour ce filtre.</p>`;
+  if(suggOpen)renderSugg();
 }
 
 $("#list").addEventListener("click",async e=>{
@@ -328,6 +337,71 @@ function renderSec(){
     return `<h3>${n} (${rs.length} rotation${rs.length>1?"s":""})</h3>`+(rs.length?`<table><thead><tr><th>Date</th><th>Camion</th><th>Médecin</th><th>Remarque</th></tr></thead><tbody>${rs.map(x=>`<tr><td>${esc(frDate(x.M,x.d))}</td><td>SMUR ${x.t}</td><td>Dr ${esc(x.doc)}</td><td>${esc(remark(x))}</td></tr>`).join("")}</tbody></table>`:`<p>Aucune rotation choisie pour l'instant.</p>`)}).join("");
   $("#secbody").innerHTML=`<h2>Gardes SMUR : externes de rotation</h2><p>Décembre 2026 à février 2027. Liste établie d'après les plannings du 26/11/2026, sous réserve de modifications.</p>`+h;
 }
+// Aide à l'arbitrage : propose, ne modifie rien
+let suggOpen=false;
+function allSlots(){const a=[]; MONTHS.forEach(M=>M.rows.forEach(r=>[1,2].forEach(t=>a.push({M,d:r[0],t,doc:r[t*2-1],st:r[t*2],k:id(M,r[0],t),x:dnum(M,r[0])})))); return a}
+const slotLabel=q=>frDate(q.M,q.d)+" (SMUR "+q.t+", Dr "+q.doc+")";
+function propose(){
+  const S=allSlots(), tent={}, tw={}; NAMES.forEach(n=>{tent[n]=[]; tw[n]=0});
+  const contested=[];
+  S.forEach(q=>{ const w=wants(q.k); w.forEach(n=>{if(!q.st&&!isEx(q.doc))tw[n]++}); if(q.st||isEx(q.doc))return; if(w.length===1)tent[w[0]].push(q); else if(w.length>1)contested.push(q)});
+  const clash=(n,q)=>tent[n].find(o=>o.k!==q.k&&Math.abs(o.x-q.x)<=1);
+  const alternatives=(n,q)=>S.filter(o=>!o.st&&!isEx(o.doc)&&wants(o.k).length===0&&!clash(n,o))
+    .map(o=>({o,sc:Math.abs(o.x-q.x)+(o.doc===q.doc?-0.5:0)+(o.t===q.t?-0.1:0)})).sort((a,b)=>a.sc-b.sc).slice(0,3).map(z=>z.o);
+  const items=[];
+  contested.sort((a,b)=>a.x-b.x||a.t-b.t).forEach(q=>{
+    const w=wants(q.k), ok=w.filter(n=>!clash(n,q)), blocked=w.filter(n=>!ok.includes(n));
+    let win=null, why="";
+    if(ok.length){
+      ok.sort((a,b)=>tent[a].length-tent[b].length||tw[a]-tw[b]||NAMES.indexOf(a)-NAMES.indexOf(b));
+      win=ok[0]; const o2=ok[1];
+      if(!o2) why=win+" est le seul à pouvoir la prendre sans enchaîner deux gardes";
+      else if(tent[win].length!==tent[o2].length) why=win+" a moins de gardes sûres ("+tent[win].length+" contre "+tent[o2].length+")";
+      else if(tw[win]!==tw[o2]) why="à égalité de gardes sûres, "+win+" a exprimé moins de souhaits ("+tw[win]+" contre "+tw[o2]+")";
+      else why="égalité parfaite : c'est arbitraire, à vous de trancher (tirage au sort possible)";
+      if(blocked.length&&o2) why+="";
+      if(blocked.length) why+=" ; "+blocked.join(" et ")+" aurait une garde la veille, le lendemain ou le même jour";
+      tent[win].push(q);
+    } else why="personne ne peut la prendre sans enchaîner deux gardes : l'un de vous doit renoncer à sa garde voisine";
+    const losers=w.filter(n=>n!==win);
+    items.push({type:"conflit",q,w,win,why,losers,alts:Object.fromEntries(losers.map(n=>[n,alternatives(n,q)]))});
+  });
+  // gardes rapprochées restantes (par exemple deux clics en même temps)
+  NAMES.forEach(n=>{ const a=tent[n].slice().sort((x,y)=>x.x-y.x||x.t-y.t); for(let i=0;i<a.length-1;i++) if(a[i+1].x-a[i].x<=1) items.push({type:"repos",n,a:a[i],b:a[i+1],alts:alternatives(n,a[i+1])}) });
+  return {items,tent};
+}
+function renderSugg(){
+  const {items,tent}=propose(), box=$("#sugg"), txt=["Proposition d'arbitrage des gardes SMUR (rien n'est modifié automatiquement)",""];
+  let h="";
+  if(!items.length){ h+=`<div class="okmsg">Rien à arbitrer : aucun conflit ni garde rapprochée.</div>`; txt.push("Rien à arbitrer.") }
+  items.forEach(it=>{
+    if(it.type==="conflit"){
+      const q=it.q;
+      h+=`<div class="sg"><h4>${esc(slotLabel(q))} : ${it.w.map(chip).join(" ")}</h4>`;
+      txt.push("- "+slotLabel(q)+" voulu par "+it.w.join(" et "));
+      if(it.win){ h+=`<div>Proposition : <b>${esc(it.win)}</b> garde ce créneau.</div>`; txt.push("  Proposition : "+it.win+" garde ce créneau.") }
+      else { h+=`<div>Pas de proposition automatique.</div>`; txt.push("  Pas de proposition automatique.") }
+      h+=`<div class="why">Raison : ${esc(it.why)}.</div>`; txt.push("  Raison : "+it.why+".");
+      it.losers.forEach(n=>{ const al=it.alts[n];
+        h+=`<div>${esc(n)} pourrait plutôt regarder${al.length?"":" (aucun créneau libre proche trouvé)"} :</div>`; txt.push("  "+n+" pourrait plutôt prendre"+(al.length?" :":" (aucun créneau libre proche trouvé)"));
+        if(al.length){h+="<ul>"+al.map(o=>`<li>${esc(slotLabel(o))}</li>`).join("")+"</ul>"; al.forEach(o=>txt.push("     * "+slotLabel(o)))}
+      });
+      h+="</div>";
+    } else {
+      h+=`<div class="sg"><h4>${chip(it.n)} deux gardes rapprochées</h4><div>${esc(slotLabel(it.a))} et ${esc(slotLabel(it.b))}.</div><div class="why">Proposition : garder la première et retirer la seconde, ou l'inverse.</div>`;
+      txt.push("- "+it.n+" a deux gardes rapprochées : "+slotLabel(it.a)+" et "+slotLabel(it.b)+". Garder l'une des deux.");
+      if(it.alts.length){h+=`<div>Créneaux libres proches pour remplacer la seconde :</div><ul>${it.alts.map(o=>`<li>${esc(slotLabel(o))}</li>`).join("")}</ul>`; txt.push("  Créneaux libres proches :"); it.alts.forEach(o=>txt.push("     * "+slotLabel(o)))}
+      h+="</div>";
+    }
+  });
+  const tot=NAMES.map(n=>`<span class="sgtot">${chip(n)} ${tent[n].length}</span>`).join(" ");
+  h+=`<div class="sgtot"><b>Gardes sûres après cet arbitrage :</b> ${tot}</div><button class="btn" id="sgcopy">Copier la proposition pour le groupe</button><span class="note" id="sgmsg"></span>`;
+  txt.push("","Gardes sûres après arbitrage : "+NAMES.map(n=>n+" "+tent[n].length).join(", "));
+  box.innerHTML=h; box._txt=txt.join("\n");
+  $("#sgcopy").onclick=async()=>{try{await navigator.clipboard.writeText(box._txt);$("#sgmsg").textContent=" Texte copié."}catch(e){$("#sgmsg").textContent=" Copie impossible ici."}};
+}
+$("#suggbtn").onclick=()=>{suggOpen=!suggOpen; $("#sugg").hidden=!suggOpen; $("#suggbtn").textContent=suggOpen?"Masquer la proposition":"Proposer une solution aux conflits"; if(suggOpen)renderSugg()};
+
 // Export agenda (.ics) : un événement par garde choisie, journée entière, rappel la veille
 const icsEsc=t=>String(t).replace(/\\/g,"\\\\").replace(/;/g,"\\;").replace(/,/g,"\\,").replace(/\n/g,"\\n");
 function buildIcs(n,rows){
