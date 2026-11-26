@@ -208,6 +208,11 @@ function setMe(n){me=n;try{localStorage.setItem("samu_me",n)}catch(e){};render()
 
 function id(M,day,t){return M.key+"_"+day+"_"+t}
 const wants=k=>claims[k]||[];
+// Repos de garde : une garde bloque la veille, le lendemain et l'autre camion du même jour
+const dnum=(M,d)=>Math.floor(Date.UTC(M.y,M.m-1,d)/864e5);
+function myDayMap(n){const m={}; MONTHS.forEach(M=>M.rows.forEach(r=>[1,2].forEach(t=>{ if(wants(id(M,r[0],t)).includes(n)){const k=dnum(M,r[0]); (m[k]=m[k]||[]).push({M,d:r[0],t})} }))); return m}
+function blocker(n,M,d,t){ if(!n)return null; const m=myDayMap(n), x=dnum(M,d); for(const k of [x-1,x,x+1]) for(const w of (m[k]||[])) if(!(w.M===M&&w.d===d&&w.t===t)) return w; return null }
+function restViolations(){const out=[]; NAMES.forEach(n=>{const m=myDayMap(n); const all=Object.entries(m).flatMap(([k,v])=>v.map(w=>({k:+k,...w}))).sort((a,b)=>a.k-b.k||a.t-b.t); for(let i=0;i<all.length-1;i++){ if(all[i+1].k-all[i].k<=1) out.push({n,a:all[i],b:all[i+1]}) } }); return out}
 const frDate=(M,d)=>{const s=new Date(M.y,M.m-1,d).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"});return s.charAt(0).toUpperCase()+s.slice(1)};
 const shortDate=(M,d)=>new Date(M.y,M.m-1,d).toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"});
 
@@ -233,7 +238,10 @@ function render(){
   const per={}; NAMES.forEach(n=>per[n]=0); Object.values(claims).forEach(ns=>ns.forEach(n=>{if(n in per)per[n]++}));
   $("#counts").innerHTML=NAMES.map(n=>`<div class="count"><b>${n}</b><span class="n">${per[n]} souhait${per[n]>1?"s":""}</span><div class="bar"><i style="width:${Math.min(100,per[n]/8*100)}%"></i></div></div>`).join("");
   const cf=conflicts();
-  $("#conf").innerHTML=cf.length?`<div class="ctitle">${cf.length} conflit${cf.length>1?"s":""} à régler</div>`+cf.map(c=>`<div>${esc(shortDate(c.M,c.d))}, SMUR ${c.t} (Dr ${esc(c.doc)}) : ${c.w.map(esc).join(" et ")}</div>`).join(""):`<div class="okmsg">Aucun conflit pour l'instant.</div>`;
+  const rv=restViolations();
+  $("#conf").innerHTML=(cf.length?`<div class="ctitle">${cf.length} conflit${cf.length>1?"s":""} à régler</div>`+cf.map(c=>`<div>${esc(shortDate(c.M,c.d))}, SMUR ${c.t} (Dr ${esc(c.doc)}) : ${c.w.map(esc).join(" et ")}</div>`).join(""):"")
+    +(rv.length?`<div class="ctitle">Repos de garde non respecté</div>`+rv.map(v=>`<div>${esc(v.n)} : ${esc(shortDate(v.a.M,v.a.d))} (SMUR ${v.a.t}) et ${esc(shortDate(v.b.M,v.b.d))} (SMUR ${v.b.t})</div>`).join(""):"")
+    +(!cf.length&&!rv.length?`<div class="okmsg">Aucun conflit pour l'instant.</div>`:"");
 
   const M=MONTHS[cur], f=$("#docsel").value, only=$("#onlyfree").checked, out=[];
   M.rows.forEach(r=>{
@@ -241,12 +249,13 @@ function render(){
     const cells=[1,2].map(t=>{const doc=r[t*2-1], st=r[t*2]; return {t,doc,st,w:wants(id(M,day,t)),fl:FLAGS[id(M,day,t)],match:!f||doc.split(" (")[0]===f}});
     if(!cells.some(c=>c.match&&(!only||!c.st)))return;
     const html=cells.map(c=>{
-      const key=id(M,day,c.t), has=c.w.includes(me);
+      const key=id(M,day,c.t), has=c.w.includes(me), bl=(!c.st&&!has)?blocker(me,M,day,c.t):null;
       let cls="cell ", body="";
       if(c.st){cls+="taken"; body=`<div class="st">${esc(c.st)}</div>`}
       else{
         cls+=c.w.length>1?"conflict":c.w.length===1?(has?"mine":"claimed"):"free";
         const btn=has?`<button class="btn" data-act="drop" data-id="${key}">Retirer</button>`
+          :bl?`<span class="note">Repos de garde (garde du ${esc(shortDate(bl.M,bl.d))})</span>`
           :`<button class="btn ${c.w.length?"":"primary"}" data-act="take" data-id="${key}" ${me?"":"disabled title='Choisissez votre prénom en haut'"}>${c.w.length?"Je veux aussi":"Je veux"}</button>`;
         body=`<div class="st">${c.w.length>1?`<span class="badge">Conflit</span>`:""}<span>${c.w.length?esc(c.w.join(" et ")):"Libre"}</span>${btn}</div>`;
       }
@@ -259,7 +268,9 @@ function render(){
 
 $("#list").addEventListener("click",async e=>{
   const b=e.target.closest("button[data-act]"); if(!b||!me)return;
-  const key=b.dataset.id, take=b.dataset.act==="take"; b.disabled=true;
+  const key=b.dataset.id, take=b.dataset.act==="take";
+  if(take){const [ky,dd,tt]=key.split("_"); const MM=MONTHS.find(x=>x.key===ky); if(MM&&blocker(me,MM,+dd,+tt))return}
+  b.disabled=true;
   if(!db&&remoteOk){
     const a=claims[key]||[]; claims={...claims,[key]:take?[...new Set([...a,me])]:a.filter(n=>n!==me)}; if(!claims[key].length)delete claims[key]; render();
     try{ const r=await fetch(FB+"/wants/"+key+"/"+encodeURIComponent(me)+".json",{method:take?"PUT":"DELETE",body:take?"true":undefined}); if(!r.ok)throw 0 }
@@ -286,7 +297,7 @@ function mineRows(n){
 }
 const remark=x=>x.other.length?"Conflit avec "+x.other.join(" et "):"";
 function secText(){
-  const lines=["Gardes SMUR - externes (décembre 2026 à février 2027)","Source : listes de garde du 26/11/2026, sous réserve de modifications.",""];
+  const lines=["Gardes SMUR - externes (décembre 2026 à février 2027)","Règle appliquée : une garde bloque la veille, le lendemain et l'autre camion du même jour (repos de garde). Source : listes de garde du 26/11/2026, sous réserve de modifications.",""];
   NAMES.forEach(n=>{const rs=mineRows(n); lines.push(n+" ("+rs.length+" rotation"+(rs.length>1?"s":"")+" souhaitée"+(rs.length>1?"s":"")+")"); rs.forEach(x=>lines.push("  - "+frDate(x.M,x.d)+" : SMUR "+x.t+", Dr "+x.doc+(x.other.length?" ("+remark(x)+")":""))); lines.push("")});
   return lines.join("\n");
 }
