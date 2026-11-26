@@ -173,6 +173,16 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 const NAMES=["Aurélien","Lucas","Salomé"];
+const FB="https://samu-planning-default-rtdb.europe-west1.firebasedatabase.app";
+let remoteOk=false;
+async function pull(){
+  try{
+    const r=await fetch(FB+"/wants.json",{cache:"no-store"}); if(!r.ok)throw 0;
+    const j=await r.json()||{}, m={};
+    Object.entries(j).forEach(([slot,o])=>{const ns=Object.keys(o||{}).filter(n=>NAMES.includes(n)&&o[n]===true); if(ns.length)m[slot]=ns});
+    claims=m; if(!remoteOk){$("#dbstate").textContent="Synchronisé en direct entre vous trois"; $("#dbstate").className="note"} render(); return true;
+  }catch(e){ if(remoteOk){$("#dbstate").textContent="Connexion perdue, nouvelle tentative…"; $("#dbstate").className="note err"} return false }
+}
 let cur=0, claims={}, me="", db=null, uid=null, local={};
 try{me=localStorage.getItem("samu_me")||""; cur=+(localStorage.getItem("samu_tab")||0)||0; local=JSON.parse(localStorage.getItem("samu_wants")||"{}")}catch(e){}
 if(!NAMES.includes(me))me="";
@@ -245,6 +255,11 @@ function render(){
 $("#list").addEventListener("click",async e=>{
   const b=e.target.closest("button[data-act]"); if(!b||!me)return;
   const key=b.dataset.id, take=b.dataset.act==="take"; b.disabled=true;
+  if(!db&&remoteOk){
+    const a=claims[key]||[]; claims={...claims,[key]:take?[...new Set([...a,me])]:a.filter(n=>n!==me)}; if(!claims[key].length)delete claims[key]; render();
+    try{ const r=await fetch(FB+"/wants/"+key+"/"+encodeURIComponent(me)+".json",{method:take?"PUT":"DELETE",body:take?"true":undefined}); if(!r.ok)throw 0 }
+    catch(err){ $("#dbstate").textContent="Enregistrement impossible, réessayez."; $("#dbstate").className="note err" }
+    await pull(); return }
   if(!db){ const a=local[key]||[]; local[key]=take?[...new Set([...a,me])]:a.filter(n=>n!==me); if(!local[key].length)delete local[key]; claims={...local}; saveLocal(); render(); return }
   const ref=db.collection("claims").doc(key+"__"+me);
   try{ if(take) await ref.set({slot:key,name:me,uid:uid||"",at:Date.now()}); else await ref.delete() }
@@ -287,7 +302,9 @@ parseHash(); claims={...local}; render();
     const user=await claude.use("user"); if(user) uid=await user.id();
     db=await claude.use("db");
   }catch(e){db=null}
-  if(!db){ $("#dbstate").textContent="Mode lien : vos choix restent sur cet appareil. Utilisez « Copier le lien avec mes choix » pour les partager."; $("#sharebtn").hidden=false; return }
+  if(!db){
+    if(await pull()){ remoteOk=true; setInterval(()=>{if(!document.hidden)pull()},4000); document.addEventListener("visibilitychange",()=>{if(!document.hidden)pull()}); return }
+    $("#dbstate").textContent="Mode lien : vos choix restent sur cet appareil. Utilisez « Copier le lien avec mes choix » pour les partager."; $("#sharebtn").hidden=false; return }
   claims={};
   $("#dbstate").textContent="Choix partagés actifs";
   db.collection("claims").onSnapshot(snap=>{
