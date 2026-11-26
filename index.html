@@ -186,6 +186,11 @@ async function pull(){
 let cur=0, claims={}, me="", db=null, uid=null, local={};
 try{me=localStorage.getItem("samu_me")||""; cur=+(localStorage.getItem("samu_tab")||0)||0; local=JSON.parse(localStorage.getItem("samu_wants")||"{}")}catch(e){}
 if(!NAMES.includes(me))me="";
+// Lien personnalisé : ?moi=Lucas pré-sélectionne le prénom
+try{
+  const q=new URLSearchParams(location.search).get("moi");
+  if(q){const norm=x=>x.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase(); const f=NAMES.find(n=>norm(n)===norm(q)); if(f){me=f; localStorage.setItem("samu_me",f)}}
+}catch(e){}
 if(!local||typeof local!=="object")local={};
 
 // Mode de secours (hors Claude) : les choix voyagent dans le lien (#c=mois.jour.camion.prénom,...)
