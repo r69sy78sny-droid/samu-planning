@@ -61,7 +61,11 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .cell.claimed{background:var(--mine);border-color:var(--mine-line);color:var(--mine-ink);opacity:.92}
 .btn{border:1px solid currentColor;background:transparent;color:inherit;border-radius:7px;padding:4px 10px;font:600 13px var(--body);cursor:pointer}
 .btn.primary{background:var(--free-ink);color:var(--surface);border-color:var(--free-ink)}
-.hidden-day{display:none}
+.cell.conflict{background:color-mix(in srgb,var(--warn) 14%,var(--surface));border-color:var(--warn);color:var(--fg)}
+.badge{font:700 11px var(--body);text-transform:uppercase;letter-spacing:.06em;color:var(--warn)}
+#conf{display:flex;flex-direction:column;gap:4px}
+#conf .ctitle{font-weight:600;color:var(--warn)}
+#conf .okmsg{color:var(--free-ink)}
 #sec{background:#fff;color:#111;border:1px solid var(--line);border-radius:10px;padding:20px;font:15px/1.5 Georgia,"Times New Roman",serif}
 #sec[hidden]{display:none}
 .secbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px;font-family:var(--body)}
@@ -91,7 +95,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 <style>body{margin:0}</style></head><body><div class="wrap">
   <header>
     <h1>Gardes SMUR, décembre à février</h1>
-    <p class="sub">Les créneaux sans stagiaire sont en vert. Chaque jour a deux camions, avec le médecin en face. Cliquez sur « Je prends » pour réserver, l'écran se met à jour pour les quatre.</p>
+    <p class="sub">Les créneaux sans stagiaire sont en vert. Chaque jour a deux camions, avec le médecin en face. Cliquez sur « Je veux » sur les créneaux qui vous intéressent. Chacun voit qui veut quoi, et les conflits (deux personnes sur le même créneau) sont signalés automatiquement.</p>
   </header>
 
   <section class="panel" aria-label="Qui réserve">
@@ -101,15 +105,16 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
       <button class="btn" id="sharebtn" hidden>Copier le lien avec mes choix</button>
       <button class="btn" id="secbtn">Version secrétaire</button>
     </div>
-    <span class="note" id="dbstate">Connexion aux réservations partagées…</span>
+    <span class="note" id="dbstate">Connexion aux choix partagés…</span>
     <div class="counts" id="counts"></div>
+    <div id="conf"></div>
   </section>
 
   <div class="tabs" id="tabs"></div>
   <div class="tabs">
     <label for="docsel" class="note">Médecin</label>
     <select id="docsel"><option value="">Tous</option></select>
-    <label class="opt"><input type="checkbox" id="onlyfree" checked> Créneaux libres seulement</label>
+    <label class="opt"><input type="checkbox" id="onlyfree" checked> Créneaux disponibles seulement</label>
   </div>
 
   <div>
@@ -169,58 +174,67 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"
 
 const NAMES=["Aurélien","Lucas","Salomé"];
 let cur=0, claims={}, me="", db=null, uid=null, local={};
-try{me=localStorage.getItem("samu_me")||""; cur=+(localStorage.getItem("samu_tab")||0)||0; local=JSON.parse(localStorage.getItem("samu_claims")||"{}")}catch(e){}
+try{me=localStorage.getItem("samu_me")||""; cur=+(localStorage.getItem("samu_tab")||0)||0; local=JSON.parse(localStorage.getItem("samu_wants")||"{}")}catch(e){}
 if(!NAMES.includes(me))me="";
+if(!local||typeof local!=="object")local={};
 
 // Mode de secours (hors Claude) : les choix voyagent dans le lien (#c=mois.jour.camion.prénom,...)
 function parseHash(){
   const m=/^#c=(.*)$/.exec(location.hash); if(!m)return;
   const out={};
-  m[1].split(",").forEach(e=>{const [mi,d,t,n]=e.split(".").map(Number); const M=MONTHS[mi]; if(M&&NAMES[n]&&d>0&&(t===1||t===2)) out[M.key+"_"+d+"_"+t]={name:NAMES[n]}});
+  m[1].split(",").forEach(e=>{const [mi,d,t,n]=e.split(".").map(Number); const M=MONTHS[mi]; if(M&&NAMES[n]&&d>0&&(t===1||t===2)){const k=M.key+"_"+d+"_"+t; (out[k]=out[k]||[]).push(NAMES[n])}});
   if(Object.keys(out).length){local=out; saveLocal()}
 }
-function saveLocal(){try{localStorage.setItem("samu_claims",JSON.stringify(local))}catch(e){}}
+function saveLocal(){try{localStorage.setItem("samu_wants",JSON.stringify(local))}catch(e){}}
 function hashFor(c){
-  return "c="+Object.entries(c).map(([k,v])=>{const [ky,d,t]=k.split("_"); return MONTHS.findIndex(M=>M.key===ky)+"."+d+"."+t+"."+NAMES.indexOf(v.name)}).join(",");
+  const r=[]; Object.entries(c).forEach(([k,ns])=>{const [ky,d,t]=k.split("_"); ns.forEach(n=>r.push(MONTHS.findIndex(M=>M.key===ky)+"."+d+"."+t+"."+NAMES.indexOf(n)))}); return "c="+r.join(",");
 }
-
 function setMe(n){me=n;try{localStorage.setItem("samu_me",n)}catch(e){};render()}
 
 function id(M,day,t){return M.key+"_"+day+"_"+t}
-function status(M,day,t,st){
-  const c=claims[id(M,day,t)];
-  if(c) return {k:"claimed",who:c.name,mine:c.name===me&&me!==""};
-  if(st) return {k:"taken",who:st};
-  return {k:"free"};
-}
+const wants=k=>claims[k]||[];
 const frDate=(M,d)=>{const s=new Date(M.y,M.m-1,d).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"});return s.charAt(0).toUpperCase()+s.slice(1)};
+const shortDate=(M,d)=>new Date(M.y,M.m-1,d).toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"});
 
 const docs=new Set();
 MONTHS.forEach(M=>M.rows.forEach(r=>{[r[1],r[3]].forEach(d=>docs.add(d.split(" (")[0]))}));
 [...docs].sort((a,b)=>a.localeCompare(b,"fr")).forEach(d=>{const o=document.createElement("option");o.value=d;o.textContent=d;$("#docsel").appendChild(o)});
 $("#docsel").addEventListener("change",render); $("#onlyfree").addEventListener("change",render);
 
+function conflicts(){
+  const out=[];
+  MONTHS.forEach(M=>M.rows.forEach(r=>[1,2].forEach(t=>{const w=wants(id(M,r[0],t)); if(w.length>1&&!r[t*2]) out.push({M,d:r[0],t,doc:r[t*2-1],w})})));
+  return out;
+}
+
 function render(){
   $("#whoBtns").innerHTML=NAMES.map(n=>`<button class="tab" data-n="${n}" aria-pressed="${n===me}">${n}</button>`).join("");
   document.querySelectorAll("#whoBtns .tab").forEach(b=>b.onclick=()=>setMe(b.dataset.n));
   $("#tabs").innerHTML=MONTHS.map((M,i)=>{
-    let free=0; M.rows.forEach(r=>{[2,4].forEach((s,ti)=>{ if(status(M,r[0],ti+1,r[s]).k==="free")free++})});
-    return `<button class="tab" data-i="${i}" aria-pressed="${i===cur}">${M.label} · ${free} libres</button>`}).join("");
+    let free=0; M.rows.forEach(r=>{[2,4].forEach((s,ti)=>{ if(!r[s]&&!wants(id(M,r[0],ti+1)).length)free++})});
+    return `<button class="tab" data-i="${i}" aria-pressed="${i===cur}">${M.label} · ${free} sans demande</button>`}).join("");
   document.querySelectorAll("#tabs .tab").forEach(b=>b.onclick=()=>{cur=+b.dataset.i;try{localStorage.setItem("samu_tab",cur)}catch(e){};render()});
 
-  const per={}; NAMES.forEach(n=>per[n]=0); Object.values(claims).forEach(c=>{if(c.name in per)per[c.name]++});
-  $("#counts").innerHTML=NAMES.map(n=>`<div class="count"><b>${n}</b><span class="n">${per[n]} / 8</span><div class="bar"><i style="width:${Math.min(100,per[n]/8*100)}%"></i></div></div>`).join("");
+  const per={}; NAMES.forEach(n=>per[n]=0); Object.values(claims).forEach(ns=>ns.forEach(n=>{if(n in per)per[n]++}));
+  $("#counts").innerHTML=NAMES.map(n=>`<div class="count"><b>${n}</b><span class="n">${per[n]} souhait${per[n]>1?"s":""}</span><div class="bar"><i style="width:${Math.min(100,per[n]/8*100)}%"></i></div></div>`).join("");
+  const cf=conflicts();
+  $("#conf").innerHTML=cf.length?`<div class="ctitle">${cf.length} conflit${cf.length>1?"s":""} à régler</div>`+cf.map(c=>`<div>${esc(shortDate(c.M,c.d))}, SMUR ${c.t} (Dr ${esc(c.doc)}) : ${c.w.map(esc).join(" et ")}</div>`).join(""):`<div class="okmsg">Aucun conflit pour l'instant.</div>`;
 
   const M=MONTHS[cur], f=$("#docsel").value, only=$("#onlyfree").checked, out=[];
   M.rows.forEach(r=>{
     const day=r[0], dw=new Date(M.y,M.m-1,day).getDay(), we=dw===0||dw===6;
-    const cells=[1,2].map(t=>{const doc=r[t*2-1], st=r[t*2]; return {t,doc,st,s:status(M,day,t,st),fl:FLAGS[id(M,day,t)],match:!f||doc.split(" (")[0]===f}});
-    if(!cells.some(c=>c.match&&(!only||c.s.k==="free"||c.s.k==="claimed")))return;
+    const cells=[1,2].map(t=>{const doc=r[t*2-1], st=r[t*2]; return {t,doc,st,w:wants(id(M,day,t)),fl:FLAGS[id(M,day,t)],match:!f||doc.split(" (")[0]===f}});
+    if(!cells.some(c=>c.match&&(!only||!c.st)))return;
     const html=cells.map(c=>{
-      let cls="cell "+(c.s.k==="free"?"free":c.s.k==="taken"?"taken":(c.s.mine?"mine":"claimed")), body="";
-      if(c.s.k==="free") body=`<div class="st"><span>Libre</span><button class="btn primary" data-act="take" data-id="${id(M,day,c.t)}" ${me?"":"disabled title='Choisissez votre prénom en haut'"}>Je prends</button></div>`;
-      else if(c.s.k==="taken") body=`<div class="st">${esc(c.s.who)}</div>`;
-      else body=`<div class="st"><span>${esc(c.s.who)}</span>${c.s.mine?`<button class="btn" data-act="drop" data-id="${id(M,day,c.t)}">Annuler</button>`:""}</div>`;
+      const key=id(M,day,c.t), has=c.w.includes(me);
+      let cls="cell ", body="";
+      if(c.st){cls+="taken"; body=`<div class="st">${esc(c.st)}</div>`}
+      else{
+        cls+=c.w.length>1?"conflict":c.w.length===1?(has?"mine":"claimed"):"free";
+        const btn=has?`<button class="btn" data-act="drop" data-id="${key}">Retirer</button>`
+          :`<button class="btn ${c.w.length?"":"primary"}" data-act="take" data-id="${key}" ${me?"":"disabled title='Choisissez votre prénom en haut'"}>${c.w.length?"Je veux aussi":"Je veux"}</button>`;
+        body=`<div class="st">${c.w.length>1?`<span class="badge">Conflit</span>`:""}<span>${c.w.length?esc(c.w.join(" et ")):"Libre"}</span>${btn}</div>`;
+      }
       return `<div class="${cls}" data-truck="SMUR ${c.t}" style="${c.match?"":"opacity:.45"}"><div class="doc">Dr ${esc(c.doc)}</div>${c.fl?`<div class="flag">${esc(c.fl)}</div>`:""}${body}</div>`;
     }).join("");
     out.push(`<div class="day${we?" we":""}"><div class="date"><b>${day}</b><span>${DOW[dw]} ${MON[M.m]}</span></div>${html}</div>`);
@@ -231,9 +245,9 @@ function render(){
 $("#list").addEventListener("click",async e=>{
   const b=e.target.closest("button[data-act]"); if(!b||!me)return;
   const key=b.dataset.id, take=b.dataset.act==="take"; b.disabled=true;
-  if(!db){ if(take){if(claims[key])return; local[key]={name:me}} else delete local[key]; claims={...local}; saveLocal(); render(); return }
-  const ref=db.collection("claims").doc(key);
-  try{ if(take){ if(claims[key])return; await ref.set({name:me,uid:uid||"",at:Date.now()}) } else await ref.delete() }
+  if(!db){ const a=local[key]||[]; local[key]=take?[...new Set([...a,me])]:a.filter(n=>n!==me); if(!local[key].length)delete local[key]; claims={...local}; saveLocal(); render(); return }
+  const ref=db.collection("claims").doc(key+"__"+me);
+  try{ if(take) await ref.set({slot:key,name:me,uid:uid||"",at:Date.now()}); else await ref.delete() }
   catch(err){ $("#dbstate").textContent="Enregistrement refusé : "+(err&&err.message||err.code||"erreur"); $("#dbstate").className="note err"; b.disabled=false }
 });
 
@@ -244,20 +258,21 @@ $("#sharebtn").onclick=async()=>{
   catch(e){$("#dbstate").textContent="Copiez le lien dans la barre d'adresse : "+url}
 };
 
-// Version secrétaire : un tableau par personne, trié par date
+// Version secrétaire : un tableau par personne, trié par date, conflits signalés
 function mineRows(n){
   const rows=[];
-  MONTHS.forEach(M=>M.rows.forEach(r=>[1,2].forEach(t=>{const c=claims[id(M,r[0],t)]; if(c&&c.name===n) rows.push({M,d:r[0],t,doc:r[t*2-1]})})));
+  MONTHS.forEach(M=>M.rows.forEach(r=>[1,2].forEach(t=>{const w=wants(id(M,r[0],t)); if(w.includes(n)) rows.push({M,d:r[0],t,doc:r[t*2-1],other:w.filter(x=>x!==n)})})));
   return rows;
 }
+const remark=x=>x.other.length?"Conflit avec "+x.other.join(" et "):"";
 function secText(){
   const lines=["Gardes SMUR - externes (décembre 2026 à février 2027)","Source : listes de garde du 26/11/2026, sous réserve de modifications.",""];
-  NAMES.forEach(n=>{const rs=mineRows(n); lines.push(n+" ("+rs.length+" rotation"+(rs.length>1?"s":"")+")"); rs.forEach(x=>lines.push("  - "+frDate(x.M,x.d)+" : SMUR "+x.t+", Dr "+x.doc)); lines.push("")});
+  NAMES.forEach(n=>{const rs=mineRows(n); lines.push(n+" ("+rs.length+" rotation"+(rs.length>1?"s":"")+" souhaitée"+(rs.length>1?"s":"")+")"); rs.forEach(x=>lines.push("  - "+frDate(x.M,x.d)+" : SMUR "+x.t+", Dr "+x.doc+(x.other.length?" ("+remark(x)+")":""))); lines.push("")});
   return lines.join("\n");
 }
 function renderSec(){
   const h=NAMES.map(n=>{const rs=mineRows(n);
-    return `<h3>${n} (${rs.length} rotation${rs.length>1?"s":""})</h3>`+(rs.length?`<table><thead><tr><th>Date</th><th>Camion</th><th>Médecin</th></tr></thead><tbody>${rs.map(x=>`<tr><td>${esc(frDate(x.M,x.d))}</td><td>SMUR ${x.t}</td><td>Dr ${esc(x.doc)}</td></tr>`).join("")}</tbody></table>`:`<p>Aucune rotation choisie pour l'instant.</p>`)}).join("");
+    return `<h3>${n} (${rs.length} rotation${rs.length>1?"s":""})</h3>`+(rs.length?`<table><thead><tr><th>Date</th><th>Camion</th><th>Médecin</th><th>Remarque</th></tr></thead><tbody>${rs.map(x=>`<tr><td>${esc(frDate(x.M,x.d))}</td><td>SMUR ${x.t}</td><td>Dr ${esc(x.doc)}</td><td>${esc(remark(x))}</td></tr>`).join("")}</tbody></table>`:`<p>Aucune rotation choisie pour l'instant.</p>`)}).join("");
   $("#secbody").innerHTML=`<h2>Gardes SMUR : externes de rotation</h2><p>Décembre 2026 à février 2027. Liste établie d'après les plannings du 26/11/2026, sous réserve de modifications.</p>`+h;
 }
 $("#secbtn").onclick=()=>{renderSec();$("#sec").hidden=false;$("#sec").scrollIntoView({block:"start"})};
@@ -273,10 +288,11 @@ parseHash(); claims={...local}; render();
     db=await claude.use("db");
   }catch(e){db=null}
   if(!db){ $("#dbstate").textContent="Mode lien : vos choix restent sur cet appareil. Utilisez « Copier le lien avec mes choix » pour les partager."; $("#sharebtn").hidden=false; return }
-  $("#dbstate").textContent="Réservations partagées actives";
+  claims={};
+  $("#dbstate").textContent="Choix partagés actifs";
   db.collection("claims").onSnapshot(snap=>{
-    const m={}; (snap.docs||[]).forEach(d=>{const v=d.data(); if(v&&v.name)m[d.id]=v}); claims=m; render();
-  },err=>{$("#dbstate").textContent="Lecture des réservations impossible"; $("#dbstate").className="note err"});
+    const m={}; (snap.docs||[]).forEach(d=>{const v=d.data(); if(v&&v.slot&&NAMES.includes(v.name)){(m[v.slot]=m[v.slot]||[]).push(v.name)}}); claims=m; render();
+  },err=>{$("#dbstate").textContent="Lecture des choix impossible"; $("#dbstate").className="note err"});
 })();
 </script>
 </body></html>
